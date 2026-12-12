@@ -8,29 +8,36 @@ import { TODAY_ISO } from '../utils/today.js'
 
 function Attendance() {
   const { user } = useAuth()
-  const { athletes, attendance, saveAttendance } = useAppData()
+  const { athletes, attendance, attendanceStats, saveAttendance, loading, error } = useAppData()
   const isCaptain = user.role === 'Captain'
-  const [draftState, setDraftState] = useState(() => {
-    const date = attendance[0]?.date || TODAY_ISO
-    return { date, records: attendance.filter((record) => record.date === date) }
-  })
-  const [selectedDate, setSelectedDate] = useState(draftState.date)
+  const [selectedDate, setSelectedDate] = useState(TODAY_ISO)
+  const [draftState, setDraftState] = useState({ date: '', records: [] })
   const [savedMessage, setSavedMessage] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const dateRecords = useMemo(() => {
-    const records = attendance.filter((record) => record.date === selectedDate)
-    if (records.length) return records
-    return athletes.map((athlete) => ({
-      id: `${selectedDate}-${athlete.id}`,
-      athleteId: athlete.id,
-      name: athlete.name,
-      initials: athlete.initials,
-      group: athlete.group,
-      date: selectedDate,
-      time: '—',
-      status: 'Not marked',
-      color: athlete.color,
-    }))
+    const existingByAthlete = new Map(
+      attendance
+        .filter((record) => record.date === selectedDate)
+        .map((record) => [record.athleteId, record]),
+    )
+
+    return athletes.map((athlete) => {
+      const existing = existingByAthlete.get(athlete.id)
+      if (existing) return existing
+      return {
+        id: `${selectedDate}-${athlete.id}`,
+        athleteId: athlete.id,
+        name: athlete.name,
+        initials: athlete.initials,
+        group: athlete.group,
+        date: selectedDate,
+        time: '—',
+        status: 'Not marked',
+        color: athlete.color,
+      }
+    })
   }, [attendance, athletes, selectedDate])
 
   const draftRecords = draftState.date === selectedDate ? draftState.records : dateRecords
@@ -39,27 +46,42 @@ function Attendance() {
     : attendance.filter((record) => record.athleteId === user.id)
   const presentCount = rows.filter((record) => record.status === 'Present' || record.status === 'Late').length
   const absentCount = rows.filter((record) => record.status === 'Absent').length
-  const rate = rows.length ? Math.round((presentCount / rows.length) * 100) : 0
+  const rate = !isCaptain && attendanceStats
+    ? attendanceStats.attendancePercentage
+    : rows.length
+      ? Math.round((presentCount / rows.length) * 100)
+      : 0
 
   const updateStatus = (id, status) => {
     const records = draftState.date === selectedDate ? draftState.records : dateRecords
-    setDraftState({ date: selectedDate, records: records.map((record) => record.id === id ? { ...record, status, time: status === 'Absent' ? '—' : record.time === '—' ? '09:00 AM' : record.time } : record) })
+    setDraftState({ date: selectedDate, records: records.map((record) => record.id === id ? { ...record, status, time: status === 'Absent' || status === 'Not marked' ? '—' : record.time === '—' ? '09:00 AM' : record.time } : record) })
     setSavedMessage('')
+    setSaveError('')
   }
 
-  const save = () => {
-    const retained = attendance.filter((record) => record.date !== selectedDate)
-    saveAttendance([...draftRecords, ...retained])
-    setDraftState({ date: selectedDate, records: draftRecords })
-    setSavedMessage(`Attendance saved for ${new Date(`${selectedDate}T12:00:00`).toLocaleDateString('en', { month: 'long', day: 'numeric' })}.`)
+  const save = async () => {
+    setSaving(true)
+    setSaveError('')
+    setSavedMessage('')
+    try {
+      const savedRows = await saveAttendance(selectedDate, draftRecords)
+      setDraftState({ date: selectedDate, records: savedRows })
+      setSavedMessage(`Attendance saved for ${new Date(`${selectedDate}T12:00:00`).toLocaleDateString('en', { month: 'long', day: 'numeric' })}.`)
+    } catch (err) {
+      setSaveError(err.message || 'Failed to save attendance.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <>
       <div className="welcome-row">
         <div><span className="eyebrow">{isCaptain ? 'TEAM CHECK-IN' : 'YOUR TRAINING HISTORY'}</span><h1>{isCaptain ? 'Attendance' : 'My attendance'}</h1><p className="page-intro">{isCaptain ? 'Keep track of who’s showing up and ready to train.' : 'A little consistency goes a long way. Here’s your attendance record.'}</p></div>
-        {isCaptain && <button className="button button-primary" onClick={save} type="button"><Icon name="check" size={17} /> Save attendance</button>}
+        {isCaptain && <button className="button button-primary" disabled={saving || loading} onClick={save} type="button"><Icon name="check" size={17} /> {saving ? 'Saving…' : 'Save attendance'}</button>}
       </div>
+      {(error || saveError) && <div className="form-error" role="alert">{saveError || error}</div>}
+      {loading && <p className="page-intro">Loading attendance records…</p>}
       <section className={`metrics-grid ${isCaptain ? 'attendance-metrics' : ''}`}>
         <StatCard detail={isCaptain ? 'athletes checked in today' : 'based on recorded sessions'} icon="calendar" label={isCaptain ? 'Present today' : 'Attendance rate'} tone="green" value={isCaptain ? `${presentCount} / ${rows.length}` : `${rate}%`} />
         <StatCard detail="including late check-ins" icon="check" label="Present days" tone="blue" value={rows.filter((record) => record.status === 'Present').length} />

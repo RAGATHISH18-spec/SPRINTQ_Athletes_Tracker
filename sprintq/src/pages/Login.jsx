@@ -14,12 +14,12 @@ function Login() {
 
   if (user) return <Navigate replace to="/" />
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
     setError('')
     setLoading(true)
     try {
-      login(email, password)
+      await login(email, password)
       navigate(location.state?.from?.pathname || '/', { replace: true })
     } catch (loginError) {
       setError(loginError.message)
@@ -30,7 +30,7 @@ function Login() {
 
   const fillDemoCredentials = (role) => {
     setEmail(role === 'Captain' ? 'captain@sprintq.app' : 'athlete@sprintq.app')
-    setPassword('sprintq123')
+    setPassword(role === 'Captain' ? 'StrongPass123' : 'sprintq123')
     setError('')
   }
 
@@ -55,7 +55,7 @@ function Login() {
           <div className="auth-divider"><span /> DEMO ACCESS <span /></div>
           <div className="demo-buttons"><button onClick={() => fillDemoCredentials('Captain')} type="button"><Icon name="user" size={16} /><span><strong>Try as Captain</strong><small>Manage your squad</small></span><Icon className="demo-arrow" name="arrowRight" size={15} /></button><button onClick={() => fillDemoCredentials('Athlete')} type="button"><Icon name="activity" size={16} /><span><strong>Try as Athlete</strong><small>View personal progress</small></span><Icon className="demo-arrow" name="arrowRight" size={15} /></button></div>
           <p className="auth-switch">New to the team? <Link to="/register">Create an account <Icon name="arrowRight" size={14} /></Link></p>
-          <p className="demo-credential">Demo password for both roles: <code>sprintq123</code></p>
+          <p className="demo-credential">Seeded Captain password: <code>StrongPass123</code></p>
         </div>
         <div className="auth-legal">© 2026 SprintQ <span>·</span> Performance, together.</div>
       </section>

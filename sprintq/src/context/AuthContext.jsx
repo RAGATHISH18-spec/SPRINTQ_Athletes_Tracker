@@ -1,69 +1,96 @@
-import { useMemo, useState } from 'react'
-import { athletes, demoUsers } from '../data/mockData.js'
+import { useEffect, useMemo, useState } from 'react'
+import { authApi, TOKEN_STORAGE_KEY, USER_STORAGE_KEY } from '../services/api.js'
+import { mapUser } from '../utils/mappers.js'
 import AuthContext from './authContext.js'
-const USER_KEY = 'sprintq_user'
-const REGISTERED_USERS_KEY = 'sprintq_registered_users'
 
 function readStoredUser() {
   try {
-    const stored = localStorage.getItem(USER_KEY)
-    return stored ? JSON.parse(stored) : null
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    const stored = localStorage.getItem(USER_STORAGE_KEY)
+    if (!token || !stored) return null
+    return mapUser(JSON.parse(stored))
   } catch {
     return null
   }
 }
 
-function readRegisteredUsers() {
-  try {
-    return JSON.parse(localStorage.getItem(REGISTERED_USERS_KEY) || '[]')
-  } catch {
-    return []
-  }
-}
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredUser)
+  const [authLoading, setAuthLoading] = useState(() => Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)))
 
-  const value = useMemo(() => ({
-    user,
-    login(email, password) {
-      const users = [...demoUsers, ...readRegisteredUsers()]
-      const matched = users.find((account) =>
-        account.email.toLowerCase() === email.trim().toLowerCase()
-        && account.password === password,
-      )
-      if (!matched) throw new Error('Email or password is incorrect.')
-      const sessionUser = { ...matched }
-      delete sessionUser.password
-      localStorage.setItem(USER_KEY, JSON.stringify(sessionUser))
-      setUser(sessionUser)
-      return sessionUser
-    },
-    register(details) {
-      const registered = readRegisteredUsers()
-      const allUsers = [...demoUsers, ...registered]
-      if (allUsers.some((account) => account.email.toLowerCase() === details.email.toLowerCase())) {
-        throw new Error('An account with this email already exists.')
-      }
-      const newUser = {
-        ...details,
-        role: details.year === '4th year' ? 'Captain' : details.role,
-        id: `SQ-${String(athletes.length + registered.length + 1).padStart(3, '0')}`,
-        initials: details.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase(),
-        color: 'mint',
-      }
-      localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify([...registered, newUser]))
-      const sessionUser = { ...newUser }
-      delete sessionUser.password
-      localStorage.setItem(USER_KEY, JSON.stringify(sessionUser))
-      setUser(sessionUser)
-      return sessionUser
-    },
-    logout() {
-      localStorage.removeItem(USER_KEY)
-      setUser(null)
-    },
-  }), [user])
+  useEffect(() => {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (!token) return
+
+    let active = true
+    authApi
+      .getMe()
+      .then((data) => {
+        if (!active) return
+        const mapped = mapUser(data.user)
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(mapped))
+        setUser(mapped)
+      })
+      .catch(() => {
+        if (!active) return
+        localStorage.removeItem(TOKEN_STORAGE_KEY)
+        localStorage.removeItem(USER_STORAGE_KEY)
+        setUser(null)
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const value = useMemo(
+    () => ({
+      user,
+      authLoading,
+      async login(email, password) {
+        const data = await authApi.login({
+          email: email.trim(),
+          password,
+        })
+        const sessionUser = mapUser(data.user)
+        localStorage.setItem(TOKEN_STORAGE_KEY, data.token)
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(sessionUser))
+        setUser(sessionUser)
+        return sessionUser
+      },
+      async register(details) {
+        const payload = {
+          name: details.name,
+          email: details.email,
+          password: details.password,
+          eventCategories: details.eventCategories || (details.event ? [details.event] : []),
+          yearOfStudy: details.yearOfStudy || details.year,
+          group: details.group || 'Senior',
+        }
+        const data = await authApi.register(payload)
+        const sessionUser = mapUser(data.user)
+        localStorage.setItem(TOKEN_STORAGE_KEY, data.token)
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(sessionUser))
+        setUser(sessionUser)
+        return sessionUser
+      },
+      updateSessionUser(updatedUser) {
+        const mapped = mapUser(updatedUser)
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(mapped))
+        setUser(mapped)
+        return mapped
+      },
+      logout() {
+        localStorage.removeItem(TOKEN_STORAGE_KEY)
+        localStorage.removeItem(USER_STORAGE_KEY)
+        setUser(null)
+      },
+    }),
+    [user, authLoading],
+  )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

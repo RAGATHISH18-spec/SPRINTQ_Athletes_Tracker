@@ -13,19 +13,18 @@ function Register() {
 
   if (user) return <Navigate replace to="/" />
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
     setError('')
     setLoading(true)
     const formData = new FormData(event.currentTarget)
     try {
-      register({
+      await register({
         name: formData.get('name').toString().trim(),
         email: formData.get('email').toString().trim(),
         password: formData.get('password').toString(),
         event: formData.get('event').toString(),
         year: formData.get('year').toString(),
-        role: formData.get('role').toString(),
         group: 'Senior',
       })
       navigate('/', { replace: true })
@@ -56,7 +55,7 @@ function Register() {
               <label>Athletic event<select defaultValue="" name="event" required><option disabled value="">Choose event</option>{events.map((eventName) => <option key={eventName}>{eventName}</option>)}</select></label>
               <label>Year of study<select defaultValue="" name="year" required><option disabled value="">Choose year</option>{['1st year', '2nd year', '3rd year', '4th year'].map((year) => <option key={year}>{year}</option>)}</select></label>
             </div>
-            <label>Role<select defaultValue="Athlete" name="role"><option>Athlete</option><option>Captain</option></select></label>
+            <p className="form-hint">New accounts start as Athlete. Captain permissions are granted by an existing team captain or administrator.</p>
             <button className="auth-submit" disabled={loading} type="submit">{loading ? 'Creating account…' : 'Create account'}<Icon name="arrowRight" size={17} /></button>
           </form>
           <p className="auth-switch register-switch">Already on the team? <Link to="/login">Sign in <Icon name="arrowRight" size={14} /></Link></p>
